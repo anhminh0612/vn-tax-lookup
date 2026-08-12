@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vn-tax-lookup"
+version = "1.0.0"
+description = "Tra cứu Mã Số Thuế (MST) Doanh nghiệp, Hộ Kinh Doanh & Cá nhân Việt Nam - Multi-provider (VietQR, Esgoo, GDT Public, GDT Captcha)"
+readme = "README.md"
+authors = [{ name = "Hoàng Anh Minh", email = "anhminh0612@heavyduty.vn" }]
+license = { text = "MIT" }
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+    "Topic :: Utilities",
+]
+keywords = ["tax-code", "masothue", "mst", "vietnam-tax", "vietqr", "gdt", "hoadondientu"]
+dependencies = [
+    "requests>=2.31.0",
+    "beautifulsoup4>=4.12.0",
+    "Pillow>=10.0.0",
+]
+
+[project.optional-dependencies]
+web = ["fastapi>=0.109.0", "uvicorn[standard]>=0.27.0"]
+ocr = ["ddddocr>=1.4.1"]
+all = ["fastapi>=0.109.0", "uvicorn[standard]>=0.27.0", "ddddocr>=1.4.1"]
+dev = ["pytest>=8.0.0", "httpx>=0.27.0"]
+
+[project.scripts]
+vn-tax-lookup = "vn_tax_lookup.cli:main"
+tra-cuu-mst = "vn_tax_lookup.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/anhminh0612/vn-tax-lookup"
+Repository = "https://github.com/anhminh0612/vn-tax-lookup"

@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="vi" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tra Cứu Mã Số Thuế (MST) Việt Nam - Multi-Provider Lookup</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <!-- Vue 3.4 (Pinned Version) -->
+  <script src="https://unpkg.com/vue@3.4.21/dist/vue.global.prod.js"></script>
+  <!-- Lucide Icons 0.344 (Pinned Version) -->
+  <script src="https://unpkg.com/lucide@0.344.0/dist/umd/lucide.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Fira+Code:wght@400;500;600&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .font-mono {
+      font-family: 'Fira Code', monospace;
+    }
+    .glass-card {
+      background: rgba(30, 41, 59, 0.7);
+      backdrop-filter: blur(16px);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between selection:bg-brand-500 selection:text-white">
+
+  <div id="app" class="max-w-4xl mx-auto px-4 py-8 w-full flex-1 flex flex-col">
+    <!-- Header -->
+    <header class="text-center mb-8">
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-500/10 text-brand-400 border border-brand-500/20 text-xs font-semibold uppercase tracking-wider mb-4">
+        <i data-lucide="shield-check" class="w-4 h-4"></i>
+        Multi-Provider Engine • Free & Open Source
+      </div>
+      <h1 class="text-3xl md:text-4xl font-extrabold tracking-tight bg-gradient-to-r from-white via-slate-200 to-slate-400 bg-clip-text text-transparent mb-2">
+        Tra Cứu Mã Số Thuế Việt Nam
+      </h1>
+      <p class="text-slate-400 text-sm md:text-base max-w-xl mx-auto">
+        Tự động tra cứu Doanh nghiệp, Hộ kinh doanh & Cá nhân qua VietQR, Esgoo, GDT Public và Tổng cục Thuế.
+      </p>
+    </header>
+
+    <!-- Search Form -->
+    <main class="w-full flex-1">
+      <div class="glass-card rounded-2xl p-6 md:p-8 shadow-2xl mb-8">
+        <form @submit.prevent="handleSearch" class="relative mb-4">
+          <div class="relative flex items-center">
+            <i data-lucide="search" class="absolute left-4 text-slate-400 w-5 h-5"></i>
+            <input 
+              v-model="taxCodeInput"
+              ref="searchInput"
+              type="text"
+              placeholder="Nhập mã số thuế (10, 12 hoặc 13 số)..." 
+              class="w-full pl-12 pr-32 py-4 bg-slate-900/80 border border-slate-700/80 rounded-xl font-mono text-lg text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20 transition-all"
+              :class="{'border-rose-500 focus:border-rose-500': validationError}"
+            />
+            <button 
+              type="submit" 
+              :disabled="loading"
+              class="absolute right-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-500 disabled:opacity-50 text-white font-semibold text-sm rounded-lg transition-all flex items-center gap-2 shadow-lg shadow-brand-500/20"
+            >
+              <svg v-if="loading" class="animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+              </svg>
+              <span v-else>Tra Cứu</span>
+            </button>
+          </div>
+          <p v-if="validationError" class="mt-2 text-xs text-rose-400 flex items-center gap-1">
+            <i data-lucide="alert-circle" class="w-3.5 h-3.5"></i> {{ validationError }}
+          </p>
+        </form>
+
+        <!-- Samples -->
+        <div class="flex flex-wrap items-center gap-2 text-xs text-slate-400">
+          <span class="font-medium text-slate-500">Ví dụ tra nhanh:</span>
+          <button 
+            v-for="sample in samples" 
+            :key="sample.code"
+            @click="selectSample(sample.code)"
+            class="px-2.5 py-1 bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/50 rounded-md font-mono text-slate-300 transition-colors"
+          >
+            {{ sample.code }} <span class="text-slate-500">({{ sample.label }})</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Result Card -->
+      <div v-if="result" class="glass-card rounded-2xl p-6 md:p-8 shadow-2xl transition-all">
+        <!-- Result Header -->
+        <div class="flex flex-wrap items-center justify-between gap-4 pb-6 border-b border-slate-800">
+          <div>
+            <div class="flex items-center gap-3 mb-1">
+              <h2 class="text-xl font-bold font-mono text-white">{{ result.tax_code }}</h2>
+              <!-- Status Badge -->
+              <span 
+                v-if="result.status === 'found'" 
+                class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1"
+              >
+                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Thành Công
+              </span>
+              <span 
+                v-else 
+                class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center gap-1"
+              >
+                <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Không Tìm Thấy
+              </span>
+            </div>
+            <p class="text-xs text-slate-400">
+              Nguồn dữ liệu: <span class="font-semibold text-brand-400 uppercase">{{ result.source || 'N/A' }}</span>
+              <span v-if="result.personal_data" class="ml-2 text-indigo-400">• Sổ Cá Nhân / Hộ Kinh Doanh</span>
+            </p>
+          </div>
+
+          <!-- Tabs -->
+          <div class="flex bg-slate-900/80 p-1 rounded-xl border border-slate-800 text-xs">
+            <button 
+              @click="activeTab = 'info'" 
+              class="px-3 py-1.5 rounded-lg font-medium transition-all"
+              :class="activeTab === 'info' ? 'bg-brand-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'"
+            >
+              Thông Tin
+            </button>
+            <button 
+              @click="activeTab = 'json'" 
+              class="px-3 py-1.5 rounded-lg font-medium transition-all"
+              :class="activeTab === 'json' ? 'bg-brand-600 text-white shadow' : 'text-slate-400 hover:text-slate-200'"
+            >
+              JSON Raw
+            </button>
+          </div>
+        </div>
+
+        <!-- Info Tab -->
+        <div v-if="activeTab === 'info'" class="py-6 space-y-6">
+          <template v-if="result.status === 'found'">
+            <!-- Company Name -->
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Tên Đơn Vị / Người Nộp Thuế</label>
+              <p class="text-lg md:text-xl font-bold text-white leading-snug">{{ result.company_name }}</p>
+            </div>
+
+            <!-- Address -->
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400">Địa Chỉ Đăng Ký</label>
+                <button 
+                  @click="copyAddress" 
+                  class="text-xs text-brand-400 hover:text-brand-300 flex items-center gap-1 font-medium"
+                >
+                  <i data-lucide="copy" class="w-3.5 h-3.5"></i> {{ copied ? 'Đã Sao Chép!' : 'Sao Chép' }}
+                </button>
+              </div>
+              <p class="text-sm text-slate-200 bg-slate-900/60 p-3 rounded-lg border border-slate-800 leading-relaxed">{{ result.address }}</p>
+            </div>
+
+            <!-- Representative -->
+            <div v-if="result.representative">
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Đại Diện Pháp Luật</label>
+              <p class="text-sm font-semibold text-slate-200">{{ result.representative }}</p>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="py-8 text-center">
+              <i data-lucide="search-x" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
+              <h3 class="text-base font-semibold text-slate-300 mb-1">Không tìm thấy thông tin MST</h3>
+              <p class="text-xs text-slate-500 max-w-md mx-auto mb-4">
+                Vui lòng kiểm tra lại tính chính xác của dãy số hoặc thử lại sau nếu hệ thống tra cứu cơ quan thuế phản hồi chậm.
+              </p>
+              <div v-if="result.hint === 'legacy_possible'" class="inline-flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-lg text-xs">
+                <i data-lucide="info" class="w-4 h-4 text-amber-400 flex-shrink-0"></i>
+                Có thể đây là MST Hộ Kinh Doanh cũ 10 số — Bạn thử tra cứu bằng CCCD 12 số của Chủ hộ.
+              </div>
+            </div>
+          </template>
+        </div>
+
+        <!-- JSON Tab -->
+        <div v-if="activeTab === 'json'" class="py-4">
+          <pre class="bg-slate-950 p-4 rounded-xl text-xs font-mono text-emerald-400 overflow-x-auto border border-slate-800 max-h-96"><code>{{ JSON.stringify(result, null, 2) }}</code></pre>
+        </div>
+      </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="mt-12 text-center text-xs text-slate-500 border-t border-slate-900 pt-6">
+      <p>VN Tax Lookup Project • Developed by Hoàng Anh Minh (HOANG NGAN HEAVY DUTY CO., LTD)</p>
+      <p class="mt-1 font-mono text-slate-600">MIT Licensed • FastAPI & Vue 3</p>
+    </footer>
+  </div>
+
+  <script>
+    const { createApp, ref, onMounted, nextTick } = Vue
+
+    createApp({
+      setup() {
+        const taxCodeInput = ref('')
+        const loading = ref(false)
+        const result = ref(null)
+        const validationError = ref('')
+        const activeTab = ref('info')
+        const copied = ref(false)
+        const searchInput = ref(null)
+
+        const samples = [
+          { code: '0100109106', label: 'TĐ Viettel' },
+          { code: '0101245486', label: 'TĐ Dầu Khí VN' },
+          { code: '079000000001', label: 'CCCD 12 Số' }
+        ]
+
+        const handleSearch = async () => {
+          validationError.value = ''
+          const clean = (taxCodeInput.value || '').replace(/[\s-]/g, '')
+          if (!clean) {
+            validationError.value = 'Vui lòng nhập mã số thuế'
+            return
+          }
+          if (!/^\d{10}$|^\d{12}$|^\d{13}$/.test(clean)) {
+            validationError.value = 'Mã số thuế không hợp lệ (phải gồm 10, 12 hoặc 13 chữ số)'
+            return
+          }
+
+          loading.value = true
+          try {
+            const resp = await fetch('/api/v1/lookup', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ tax_code: clean, allow_personal: true })
+            })
+            const data = await resp.json()
+            result.value = data
+            activeTab.value = 'info'
+          } catch (err) {
+            validationError.value = 'Lỗi kết nối tới máy chủ tra cứu'
+          } finally {
+            loading.value = false
+            await nextTick()
+            lucide.createIcons()
+          }
+        }
+
+        const selectSample = (code) => {
+          taxCodeInput.value = code
+          handleSearch()
+        }
+
+        const copyAddress = () => {
+          if (result.value && result.value.address) {
+            navigator.clipboard.writeText(result.value.address)
+            copied.value = true
+            setTimeout(() => { copied.value = false }, 2000)
+          }
+        }
+
+        onMounted(() => {
+          lucide.createIcons()
+          if (searchInput.value) {
+            searchInput.value.focus()
+          }
+        })
+
+        return {
+          taxCodeInput,
+          loading,
+          result,
+          validationError,
+          activeTab,
+          copied,
+          samples,
+          searchInput,
+          handleSearch,
+          selectSample,
+          copyAddress
+        }
+      }
+    }).mount('#app')
+  </script>
+</body>
+</html>
