@@ -1,14 +1,14 @@
 """In-memory TTL Cache implementation for Tax Lookup."""
 import time
 import threading
-from typing import Any, Optional, Dict
+from typing import Any, Optional, Dict, Tuple
 
 
 class MemoryCache:
     """Thread-safe In-Memory Cache with TTL expiration."""
 
     def __init__(self):
-        self._store: Dict[str, tuple[Any, float]] = {}
+        self._store: Dict[str, Tuple[Any, float]] = {}
         self._lock = threading.Lock()
 
     def get(self, key: str) -> Optional[Any]:

@@ -4,7 +4,7 @@ from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from vn_tax_lookup import lookup_tax_code, is_personal_code, __version__
+from vn_tax_lookup import lookup_tax_code, is_personal_code, normalize_tax_code, __version__
 
 app = FastAPI(
     title="VN Tax Lookup API",
@@ -25,7 +25,7 @@ INDEX_FILE = os.path.join(STATIC_DIR, "index.html")
 
 
 class TaxLookupRequest(BaseModel):
-    tax_code: str = Field(..., description="Mã số thuế cần tra cứu (10, 12, 13 chữ số)", example="0100109106")
+    tax_code: str = Field(..., description="Mã số thuế cần tra cứu (10, 12, 13 chữ số)", examples=["0100109106"])
     allow_personal: bool = Field(False, description="Cho phép tra cứu cá nhân / HKD 12 số")
 
 
@@ -33,7 +33,7 @@ class TaxLookupRequest(BaseModel):
 async def get_index():
     """Serve embedded modern Web GUI."""
     if os.path.exists(INDEX_FILE):
-        return FileResponse(INDEX_FILE)
+        return FileResponse(INDEX_FILE, media_type="text/html")
     return HTMLResponse("<h1>VN Tax Lookup API Service is Running!</h1>")
 
 
@@ -55,7 +55,8 @@ async def lookup_post(body: TaxLookupRequest, response: Response):
 @app.get("/api/v1/lookup/{tax_code}")
 async def lookup_get(tax_code: str):
     """GET REST endpoint for Business MST lookup only (10 or 13 digits)."""
-    if is_personal_code(tax_code):
+    clean_code = normalize_tax_code(tax_code)
+    if is_personal_code(clean_code):
         raise HTTPException(
             status_code=400,
             detail=(
@@ -64,5 +65,5 @@ async def lookup_get(tax_code: str):
                 "với JSON body {'tax_code': '...', 'allow_personal': true}."
             ),
         )
-    res = lookup_tax_code(tax_code, allow_personal=False)
+    res = lookup_tax_code(clean_code, allow_personal=False)
     return res.to_dict()

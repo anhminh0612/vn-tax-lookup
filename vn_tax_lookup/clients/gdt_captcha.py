@@ -11,7 +11,7 @@ import uuid
 from typing import Optional, Dict, Any
 
 import requests
-from vn_tax_lookup.exceptions import GdtBlockedError
+from vn_tax_lookup.exceptions import GdtBlockedError, ProviderUnavailable
 from vn_tax_lookup.cache import MemoryCache
 
 logger = logging.getLogger(__name__)
@@ -58,11 +58,11 @@ def ca_bundle() -> str:
         return _ca_bundle_path
 
     fd, path = tempfile.mkstemp(prefix='gdt-ca-', suffix='.pem')
-    with os.fdopen(fd, 'w') as out:
-        with open(certifi.where()) as base:
+    with os.fdopen(fd, 'w', encoding='utf-8') as out:
+        with open(certifi.where(), 'r', encoding='utf-8') as base:
             out.write(base.read())
         out.write('\n')
-        with open(INTERMEDIATE_CERT) as extra:
+        with open(INTERMEDIATE_CERT, 'r', encoding='utf-8') as extra:
             out.write(extra.read())
     _ca_bundle_path = path
     return path
@@ -78,7 +78,7 @@ def _get_ocr():
             import ddddocr
         except ImportError as exc:
             logger.warning('ddddocr unavailable, GDT captcha fallback skipped: %s', exc)
-            raise
+            raise ProviderUnavailable('ddddocr is not installed; OCR CAPTCHA fallback unavailable') from exc
         _ocr_engine = ddddocr.DdddOcr(show_ad=False)
     return _ocr_engine
 
@@ -215,8 +215,10 @@ def lookup_gdt_captcha(
 
             try:
                 captcha = solve_captcha(captcha_resp.content)
+            except ProviderUnavailable:
+                raise
             except Exception as exc:
-                raise GdtBlockedError(f'GDT OCR solver error: {exc}') from exc
+                raise ProviderUnavailable(f'GDT OCR solver error: {exc}') from exc
 
             if len(captcha) < CAPTCHA_MIN_LEN:
                 continue

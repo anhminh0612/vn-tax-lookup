@@ -248,6 +248,12 @@
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ tax_code: clean, allow_personal: true })
             })
+            if (!resp.ok) {
+              const errData = await resp.json().catch(() => ({}))
+              validationError.value = errData.detail || `Lỗi máy chủ (${resp.status})`
+              result.value = null
+              return
+            }
             const data = await resp.json()
             result.value = data
             activeTab.value = 'info'

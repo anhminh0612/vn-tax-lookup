@@ -35,21 +35,19 @@ KNOWN_RESPONSE_KEYS = frozenset({
 
 def format_mst_for_request(mst: str) -> str:
     """Return endpoint wire form (13 digits gets dash: xxxxxxxxxx-xxx)."""
-    if not CANONICAL_MST_RE.fullmatch(mst or ''):
+    clean_mst = re.sub(r'[\s-]', '', mst or '')
+    if not CANONICAL_MST_RE.fullmatch(clean_mst):
         raise ValueError('MST must be a canonical 10, 12 or 13 digit value')
-    if len(mst) == 13:
-        return f'{mst[:10]}-{mst[10:]}'
-    return mst
+    if len(clean_mst) == 13:
+        return f'{clean_mst[:10]}-{clean_mst[10:]}'
+    return clean_mst
 
 
 def _validate_response_schema(data) -> dict:
     if not isinstance(data, dict):
         raise GdtPublicBlockedError('GDT public endpoint returned a non-object schema')
-    missing = KNOWN_RESPONSE_KEYS.difference(data)
-    if missing:
-        raise GdtPublicBlockedError(
-            'GDT public endpoint schema missing: ' + ', '.join(sorted(missing))
-        )
+    if data and not any(k in data for k in ('mst', 'tennnt', 'tthai', 'lnnt', 'dctsdchi')):
+        raise GdtPublicBlockedError('GDT public endpoint returned an unexpected schema')
     return data
 
 
@@ -57,8 +55,9 @@ def _validate_response_tax_code(data: dict, requested_mst: str) -> None:
     raw_mst = data.get('mst')
     if raw_mst in (None, ''):
         return
+    clean_requested = re.sub(r'[-\s]', '', requested_mst or '')
     response_mst = re.sub(r'[-\s]', '', str(raw_mst))
-    if not CANONICAL_MST_RE.fullmatch(response_mst) or response_mst != requested_mst:
+    if not CANONICAL_MST_RE.fullmatch(response_mst) or response_mst != clean_requested:
         raise GdtPublicBlockedError('GDT public endpoint returned a mismatched taxpayer identifier')
 
 

@@ -81,28 +81,49 @@ class TaxLookupService:
         personal = is_personal_code(clean_code)
         if personal and not allow_personal:
             logger.warning('Refused personal tax lookup for disallowed request')
-            return self._miss(clean_code, nobody_answered=True, personal=True)
+            return self._miss(clean_code, nobody_answered=False, personal=True)
 
-        cache_key = self._cache_key(clean_code, personal)
-        cached_dict = self.cache.get(cache_key)
-        if cached_dict:
+        cached_res = self._cache_get(clean_code, personal, allow_personal)
+        if cached_res:
             logger.debug('Tax lookup cache hit for %s', loggable(clean_code))
-            return TaxLookupResult(**cached_dict)
+            return cached_res
 
         result = self._run_chain(clean_code, personal, allow_personal)
+        self._cache_set(clean_code, personal, allow_personal, result)
+        return result
+
+    def _cache_get(self, clean_code: str, personal: bool, allow_personal: bool) -> Optional[TaxLookupResult]:
+        if personal:
+            cached = self.cache.get(f'tax_lookup:personal:{clean_code}')
+            return TaxLookupResult(**cached) if cached else None
+
+        cached = self.cache.get(f'tax_lookup:business:{clean_code}')
+        if not cached:
+            return None
+
+        result = TaxLookupResult(**cached)
+        if result.status == STATUS_FOUND:
+            if result.personal_data and not allow_personal:
+                return self._miss(clean_code, nobody_answered=False, personal=False)
+            return result
+        elif result.status == STATUS_NOT_FOUND:
+            if allow_personal and len(clean_code) == 10 and not result.personal_register_queried:
+                return None
+            return result
+        return None
+
+    def _cache_set(self, clean_code: str, personal: bool, allow_personal: bool, result: TaxLookupResult) -> None:
+        if result.status == STATUS_PROVIDER_ERROR:
+            return
+
+        key = f'tax_lookup:personal:{clean_code}' if personal else f'tax_lookup:business:{clean_code}'
 
         if result.status == STATUS_FOUND:
             is_personal_data = personal or result.personal_data
             ttl = PERSONAL_CACHE_TTL if is_personal_data else BUSINESS_CACHE_TTL
-            self.cache.set(cache_key, result.to_dict(), ttl)
+            self.cache.set(key, result.to_dict(), ttl)
         elif result.status == STATUS_NOT_FOUND:
-            self.cache.set(cache_key, result.to_dict(), NOT_FOUND_CACHE_TTL)
-
-        return result
-
-    def _cache_key(self, tax_code: str, personal: bool) -> str:
-        kind = 'personal' if personal else 'business'
-        return f'tax_lookup:{kind}:{tax_code}'
+            self.cache.set(key, result.to_dict(), NOT_FOUND_CACHE_TTL)
 
     def _run_chain(self, tax_code: str, personal: bool, allow_personal: bool) -> TaxLookupResult:
         providers = self._personal_providers() if personal else self._business_providers()
@@ -139,6 +160,7 @@ class TaxLookupService:
         return (
             ('vietqr', self._lookup_vietqr),
             ('esgoo', self._lookup_esgoo),
+            ('gdt_public', lambda code: self._lookup_gdt_public(code, allow_personal=False)),
             ('gdt', self._lookup_gdt_business),
         )
 

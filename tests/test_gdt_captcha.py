@@ -98,3 +98,35 @@ def test_parse_result_integration():
     assert parsed is not None
     assert parsed['company_name'] == "CÔNG TY CỔ PHẦN ABC"
     assert parsed['representative'] == "012***8901"
+
+
+def test_solve_captcha_mock():
+    import io
+    from PIL import Image
+    from unittest.mock import patch, MagicMock
+    from vn_tax_lookup.clients.gdt_captcha import solve_captcha
+
+    # Create dummy RGBA image
+    img = Image.new('RGBA', (100, 40), (255, 255, 255, 255))
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    png_bytes = buf.getvalue()
+
+    mock_ocr = MagicMock()
+    mock_ocr.classification.return_value = "abcd"
+
+    with patch('vn_tax_lookup.clients.gdt_captcha._get_ocr', return_value=mock_ocr):
+        code = solve_captcha(png_bytes)
+        assert code == "abcd"
+
+
+def test_get_ocr_missing_ddddocr():
+    import pytest
+    from unittest.mock import patch
+    import vn_tax_lookup.clients.gdt_captcha as gc
+    from vn_tax_lookup.exceptions import ProviderUnavailable
+
+    with patch.object(gc, '_ocr_engine', None), \
+         patch.dict('sys.modules', {'ddddocr': None}):
+        with pytest.raises(ProviderUnavailable):
+            gc._get_ocr()

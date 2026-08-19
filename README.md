@@ -14,7 +14,7 @@ Dự án sử dụng cơ chế **Multi-Provider Fallback Chain** đa tầng kế
 ## 🌟 Tính Năng Nổi Bật
 
 - 🚀 **Multi-Provider Fallback**:
-  - **Doanh Nghiệp (10 hoặc 13 số)**: VietQR API -> Esgoo API -> Form Tổng cục Thuế (`mstdn.jsp` + OCR Captcha).
+  - **Doanh Nghiệp (10 hoặc 13 số)**: VietQR API -> Esgoo API -> API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form Tổng cục Thuế (`mstdn.jsp` + OCR Captcha).
   - **Cá Nhân & Hộ Kinh Doanh (12 số CCCD theo TT86/2024/TT-BTC)**: API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form `mstcn.jsp` Tổng cục Thuế.
   - **Thử lại MST HKD 10 số cũ**: Tự động tra lại sổ cá nhân khi mã 10 số không tìm thấy ở sổ doanh nghiệp kèm gợi ý.
 - 🔒 **Bảo Vệ IP & Chịu Lỗi High Availability**:
