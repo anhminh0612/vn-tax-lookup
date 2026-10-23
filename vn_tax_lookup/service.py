@@ -224,6 +224,7 @@ class TaxLookupService:
             representative=res.get('representative', ''),
             status=STATUS_FOUND,
             source='gdt',
+            tax_status=res.get('tax_status', ''),
         )
 
     def _lookup_gdt_personal(self, tax_code: str) -> Optional[TaxLookupResult]:
@@ -237,6 +238,7 @@ class TaxLookupService:
             representative=res.get('representative', ''),
             status=STATUS_FOUND,
             source='gdt_personal',
+            tax_status=res.get('tax_status', ''),
             personal_data=True,
         )
 

@@ -15,7 +15,7 @@ Dự án sử dụng cơ chế **Multi-Provider Fallback Chain** đa tầng kế
 
 - 🚀 **Multi-Provider Fallback**:
   - **Doanh Nghiệp (10 hoặc 13 số)**: VietQR API -> Esgoo API -> API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form Tổng cục Thuế (`mstdn.jsp` + OCR Captcha). Mã chi nhánh 13 số được gửi dạng `xxxxxxxxxx-xxx`.
-  - **Cá Nhân & Hộ Kinh Doanh (12 số CCCD theo TT86/2024/TT-BTC)**: API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form `mstcn.jsp` Tổng cục Thuế.
+  - **Cá Nhân & Hộ Kinh Doanh (12 số CCCD theo TT86/2024/TT-BTC)**: API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form `mstcn.jsp` Tổng cục Thuế. Mã 12 số gửi ở trường `mst`. Form này cần lệnh `curl` trên PATH (Windows 10 có sẵn `curl.exe`; image Docker cài `curl`) và gói OCR.
   - **Thử lại MST HKD 10 số cũ**: Tự động tra lại sổ cá nhân khi mã 10 số không tìm thấy ở sổ doanh nghiệp kèm gợi ý.
 - 🔒 **Bảo Vệ IP & Chịu Lỗi High Availability**:
   - Tự động ngắt mạch (Circuit Breaker) chống WAF Tổng cục Thuế block IP.
@@ -49,6 +49,8 @@ pip install .[web]
 ```bash
 pip install .[all]
 ```
+
+Tra cứu cá nhân qua form Tổng cục Thuế cần lệnh `curl` trên PATH và gói OCR ở trên. Đã chạy được với `curl.exe` trên Windows. Image Docker có `curl` nhưng chưa cài OCR; curl trong image Linux chưa được kiểm với form này.
 
 ---
 

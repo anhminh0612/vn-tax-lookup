@@ -130,3 +130,144 @@ def test_get_ocr_missing_ddddocr():
          patch.dict('sys.modules', {'ddddocr': None}):
         with pytest.raises(ProviderUnavailable):
             gc._get_ocr()
+
+
+PERSONAL_RESULT_HTML = """
+<table class="ta_border">
+  <tr>
+    <th>STT</th>
+    <th>MST</th>
+    <th>T&#234;n ng&#432;&#7901;i n&#7897;p thu&#7871;</th>
+    <th>Cơ quan thuế quản lý</th>
+    <th>Trạng thái MST</th>
+  </tr>
+  <tr>
+    <td>1</td>
+    <td>012345678901</td>
+    <td><div><b>NGUYỄN VĂN A</b></div></td>
+    <td>Thuế Thành phố Hồ Chí Minh</td>
+    <td>NNT đang hoạt động</td>
+  </tr>
+</table>
+"""
+
+
+def test_parse_personal_result_table_with_html_entities():
+    parsed = parse_result(PERSONAL_RESULT_HTML, tax_code='012345678901')
+    assert parsed is not None
+    assert parsed['company_name'] == 'NGUYỄN VĂN A'
+    assert parsed['address'] == ''
+    assert parsed['tax_status'] == 'NNT đang hoạt động'
+    assert 'response_tax_code' not in parsed
+
+
+def test_parse_result_rejects_different_tax_code():
+    assert parse_result(PERSONAL_RESULT_HTML, tax_code='099999999999') is None
+
+
+def test_captcha_rejected_reads_html_entities():
+    from vn_tax_lookup.clients.gdt_captcha import (
+        CAPTCHA_REJECTED_MARKER,
+        captcha_rejected,
+    )
+
+    html = '<p style=\'color:red;\'>Vui l&#242;ng nh&#7853;p &#273;&#250;ng m&#227; x&#225;c nh&#7853;n!</p>'
+    assert CAPTCHA_REJECTED_MARKER not in html.lower()
+    assert captcha_rejected(html)
+
+
+def test_curl_command_is_an_argument_list():
+    from vn_tax_lookup.clients.gdt_captcha import _curl_command
+
+    cmd = _curl_command(
+        'curl',
+        url='https://example.test/tcnnt/mstcn.jsp',
+        cookie='cookies.txt',
+        dest='body.bin',
+        referer='https://example.test/tcnnt/mstcn.jsp',
+        data={
+            'cm': 'cm',
+            'mst': '012345678901',
+            'fullname': '',
+            'address': '',
+            'cmt': '',
+            'captcha': 'abcd',
+        },
+    )
+    assert isinstance(cmd, list)
+    assert cmd[0] == 'curl'
+    assert '--http1.1' in cmd
+    payload = cmd[cmd.index('--data') + 1]
+    assert 'mst=012345678901' in payload
+    assert 'cmt=' in payload
+    assert 'captcha=abcd' in payload
+
+
+class _ScriptedTransport:
+    def __init__(self, steps):
+        self.steps = list(steps)
+        self.posts = []
+
+    def get(self, url, referer=None):
+        kind, payload = self.steps.pop(0)
+        assert kind == 'get'
+        return payload
+
+    def post(self, url, data, referer=None):
+        kind, payload = self.steps.pop(0)
+        assert kind == 'post'
+        self.posts.append(data)
+        return payload
+
+
+def test_lookup_retries_entity_encoded_captcha_then_parses_name():
+    from unittest.mock import patch
+    from vn_tax_lookup.clients.gdt_captcha import PERSONAL_FORM, lookup_gdt_captcha
+
+    rejected = (
+        200,
+        "<p>Vui l&#242;ng nh&#7853;p &#273;&#250;ng m&#227; x&#225;c nh&#7853;n!</p>",
+    )
+    transport = _ScriptedTransport([
+        ('get', (200, b'form')),
+        ('get', (200, b'png')),
+        ('post', rejected),
+        ('get', (200, b'form')),
+        ('get', (200, b'png')),
+        ('post', (200, PERSONAL_RESULT_HTML)),
+    ])
+    with patch('vn_tax_lookup.clients.gdt_captcha._ensure_ocr_installed'), \
+         patch('vn_tax_lookup.clients.gdt_captcha.solve_captcha', return_value='ab12'):
+        parsed = lookup_gdt_captcha(
+            '012345678901',
+            form_page=PERSONAL_FORM,
+            transport=transport,
+        )
+    assert parsed['company_name'] == 'NGUYỄN VĂN A'
+    assert parsed['tax_status'] == 'NNT đang hoạt động'
+    assert transport.posts[0]['mst'] == '012345678901'
+    assert transport.posts[0]['cmt'] == ''
+    assert transport.posts[0]['captcha'] == 'ab12'
+
+
+def test_lookup_opens_circuit_on_post_429():
+    from unittest.mock import patch
+    from vn_tax_lookup.cache import MemoryCache
+    from vn_tax_lookup.clients.gdt_captcha import (
+        BLOCKED_CACHE_KEY,
+        lookup_gdt_captcha,
+    )
+    from vn_tax_lookup.exceptions import GdtBlockedError
+    import pytest
+
+    cache = MemoryCache()
+    transport = _ScriptedTransport([
+        ('get', (200, b'form')),
+        ('get', (200, b'png')),
+        ('post', (429, 'Too Many Requests')),
+    ])
+    with patch('vn_tax_lookup.clients.gdt_captcha._ensure_ocr_installed'), \
+         patch('vn_tax_lookup.clients.gdt_captcha.solve_captcha', return_value='ab12'):
+        with pytest.raises(GdtBlockedError):
+            lookup_gdt_captcha('012345678901', cache_store=cache, transport=transport)
+    assert cache.get(BLOCKED_CACHE_KEY) is True

@@ -28,7 +28,7 @@ from vn_tax_lookup.exceptions import (
     GdtPublicBlockedError,
 )
 
-__version__ = '1.1.0'
+__version__ = '1.1.1'
 
 
 def lookup_tax_code(tax_code: str, allow_personal: bool = False) -> TaxLookupResult:
