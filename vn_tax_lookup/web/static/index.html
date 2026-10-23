@@ -117,13 +117,19 @@
                 v-if="result.status === 'found'" 
                 class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1"
               >
-                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Thành Công
+                <i data-lucide="check-circle" class="w-3.5 h-3.5"></i> Đã tìm thấy
+              </span>
+              <span 
+                v-else-if="result.status === 'provider_error'" 
+                class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-300 border border-amber-500/20 flex items-center gap-1"
+              >
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5"></i> Nguồn tra cứu lỗi
               </span>
               <span 
                 v-else 
                 class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20 flex items-center gap-1"
               >
-                <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Không Tìm Thấy
+                <i data-lucide="x-circle" class="w-3.5 h-3.5"></i> Không tìm thấy
               </span>
             </div>
             <p class="text-xs text-slate-400">
@@ -158,6 +164,7 @@
             <div>
               <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1">Tên Đơn Vị / Người Nộp Thuế</label>
               <p class="text-lg md:text-xl font-bold text-white leading-snug">{{ result.company_name }}</p>
+              <p v-if="result.tax_status" class="mt-2 text-sm text-emerald-300">{{ result.tax_status }}</p>
             </div>
 
             <!-- Address -->
@@ -184,9 +191,13 @@
           <template v-else>
             <div class="py-8 text-center">
               <i data-lucide="search-x" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
-              <h3 class="text-base font-semibold text-slate-300 mb-1">Không tìm thấy thông tin MST</h3>
+              <h3 class="text-base font-semibold text-slate-300 mb-1">
+                {{ result.status === 'provider_error' ? 'Các nguồn tra cứu đang không phản hồi' : 'Không tìm thấy thông tin MST' }}
+              </h3>
               <p class="text-xs text-slate-500 max-w-md mx-auto mb-4">
-                Vui lòng kiểm tra lại tính chính xác của dãy số hoặc thử lại sau nếu hệ thống tra cứu cơ quan thuế phản hồi chậm.
+                {{ result.status === 'provider_error'
+                  ? 'VietQR, Esgoo và cổng Tổng cục Thuế đều lỗi hoặc bị chặn. Thử lại sau ít phút.'
+                  : 'Vui lòng kiểm tra lại tính chính xác của dãy số hoặc thử lại sau nếu hệ thống tra cứu cơ quan thuế phản hồi chậm.' }}
               </p>
               <div v-if="result.hint === 'legacy_possible'" class="inline-flex items-center gap-2 p-3 bg-amber-500/10 border border-amber-500/20 text-amber-300 rounded-lg text-xs">
                 <i data-lucide="info" class="w-4 h-4 text-amber-400 flex-shrink-0"></i>

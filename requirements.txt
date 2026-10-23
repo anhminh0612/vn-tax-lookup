@@ -1,7 +1,9 @@
-requests>=2.31.0
-beautifulsoup4>=4.12.0
-Pillow>=10.0.0
-fastapi>=0.109.0
-uvicorn[standard]>=0.27.0
-# Optional for GDT mstdn.jsp/mstcn.jsp CAPTCHA solving:
-# ddddocr>=1.4.1
+requests>=2.32.0
+beautifulsoup4>=4.13.0
+Pillow>=11.0.0
+certifi>=2024.8.30
+fastapi>=0.115.0
+uvicorn[standard]>=0.32.0
+# Optional for GDT mstdn.jsp/mstcn.jsp CAPTCHA solving.
+# 1.6.0 cannot be imported; 1.6.1 restores DdddOcr.
+# ddddocr>=1.6.1

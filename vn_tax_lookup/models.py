@@ -20,6 +20,7 @@ class TaxLookupResult:
     representative: str = ''
     status: str = STATUS_NOT_FOUND  # found | not_found | provider_error
     source: str = ''               # vietqr | esgoo | gdt | gdt_public | gdt_personal
+    tax_status: str = ''           # provider label, e.g. "NNT đang hoạt động"
     hint: str = ''
     personal_register_queried: bool = False
     personal_data: bool = False

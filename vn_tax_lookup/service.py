@@ -180,6 +180,7 @@ class TaxLookupService:
             address=res['address'],
             status=STATUS_FOUND,
             source='vietqr',
+            tax_status=res.get('tax_status', ''),
         )
 
     def _lookup_esgoo(self, tax_code: str) -> Optional[TaxLookupResult]:
@@ -193,6 +194,7 @@ class TaxLookupService:
             representative=res.get('representative', ''),
             status=STATUS_FOUND,
             source='esgoo',
+            tax_status=res.get('tax_status', ''),
         )
 
     def _lookup_gdt_public(self, tax_code: str, allow_personal: bool = True) -> Optional[TaxLookupResult]:

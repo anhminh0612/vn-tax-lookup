@@ -86,3 +86,27 @@ def test_lookup_gdt_public_rate_limited():
     with pytest.raises(GdtPublicBlockedError):
         lookup_gdt_public(mock_session, "0100109106", cache_store=cache)
     mock_session.get.assert_not_called()
+
+
+def test_lookup_gdt_public_forbidden_opens_breaker():
+    import pytest
+    from vn_tax_lookup.exceptions import GdtPublicBlockedError
+    from vn_tax_lookup.cache import MemoryCache
+
+    cache = MemoryCache()
+    mock_session = MagicMock()
+    mock_resp = MagicMock()
+    mock_resp.status_code = 403
+    mock_resp.json.return_value = {
+        'status': 403,
+        'message': 'Hệ thống phát hiện hành vi không hợp lệ. Yêu cầu đã bị chặn.',
+    }
+    mock_session.get.return_value = mock_resp
+
+    with pytest.raises(GdtPublicBlockedError):
+        lookup_gdt_public(mock_session, '0100109106', cache_store=cache)
+
+    mock_session.get.reset_mock()
+    with pytest.raises(GdtPublicBlockedError):
+        lookup_gdt_public(mock_session, '0100109106', cache_store=cache)
+    mock_session.get.assert_not_called()

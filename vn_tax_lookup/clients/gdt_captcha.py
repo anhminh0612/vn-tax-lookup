@@ -175,12 +175,23 @@ def _parse_label_table(rows) -> Optional[Dict[str, str]]:
     return found if found['company_name'] else None
 
 
+def _ensure_ocr_installed() -> None:
+    """Fail before any GDT request when the captcha solver cannot load."""
+    try:
+        import ddddocr  # noqa: F401
+    except ImportError as exc:
+        raise ProviderUnavailable(
+            'ddddocr is not installed; OCR CAPTCHA fallback unavailable'
+        ) from exc
+
+
 def lookup_gdt_captcha(
     tax_code: str,
     form_page: str = BUSINESS_FORM,
     cache_store: Optional[MemoryCache] = None,
 ) -> Optional[Dict[str, str]]:
     """Query GDT HTML form with OCR captcha solving."""
+    _ensure_ocr_installed()
     if cache_store and cache_store.get(BLOCKED_CACHE_KEY):
         raise GdtBlockedError('GDT recently rate-limited this host')
 

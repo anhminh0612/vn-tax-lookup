@@ -46,6 +46,7 @@ def test_lookup_business_vietqr_hit():
         'company_name': 'TẬP ĐOÀN VIỄN THÔNG QUÂN ĐỘI (VIETTEL)',
         'address': 'TP Hà Nội',
         'representative': '',
+        'tax_status': 'NNT đang hoạt động',
     }
 
     with patch('vn_tax_lookup.service.lookup_vietqr', return_value=mock_vietqr_res):
@@ -53,6 +54,7 @@ def test_lookup_business_vietqr_hit():
         assert res.status == STATUS_FOUND
         assert res.source == 'vietqr'
         assert res.company_name == 'TẬP ĐOÀN VIỄN THÔNG QUÂN ĐỘI (VIETTEL)'
+        assert res.tax_status == 'NNT đang hoạt động'
 
     # Second lookup should hit cache
     cached_res = service.lookup("0100109106")

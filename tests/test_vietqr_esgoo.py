@@ -21,6 +21,29 @@ def test_vietqr_success():
     assert res is not None
     assert res['company_name'] == 'CÔNG TY A'
     assert res['address'] == 'Địa chỉ A'
+    assert res['tax_status'] == ''
+    session.get.assert_called_once()
+    assert session.get.call_args.args[0] == 'https://api.vietqr.io/v2/business/0100109106'
+
+
+def test_vietqr_branch_uses_dash_and_status():
+    session = MagicMock()
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        'code': '00',
+        'data': {
+            'name': 'CHI NHÁNH A',
+            'address': 'TP Hồ Chí Minh',
+            'status': 'NNT đang hoạt động',
+        },
+    }
+    session.get.return_value = resp
+
+    res = lookup_vietqr(session, '0100109106001')
+    assert res['company_name'] == 'CHI NHÁNH A'
+    assert res['tax_status'] == 'NNT đang hoạt động'
+    assert session.get.call_args.args[0] == 'https://api.vietqr.io/v2/business/0100109106-001'
 
 
 def test_vietqr_not_found():
@@ -84,3 +107,26 @@ def test_esgoo_success():
     assert res['company_name'] == 'CÔNG TY B'
     assert res['address'] == 'Địa chỉ B'
     assert res['representative'] == 'Ông B'
+    assert res['tax_status'] == ''
+    assert session.get.call_args.args[0] == 'https://esgoo.net/api-mst/0100109106.htm'
+
+
+def test_esgoo_branch_uses_dash_and_status():
+    session = MagicMock()
+    resp = MagicMock()
+    resp.status_code = 200
+    resp.json.return_value = {
+        'error': 0,
+        'data': {
+            'ten': 'CHI NHÁNH B',
+            'dc': 'Hà Nội',
+            'daidien': 'Bà B',
+            'tinhtrang': 'Đang hoạt động',
+        },
+    }
+    session.get.return_value = resp
+
+    res = lookup_esgoo(session, '0100109106-001')
+    assert res['tax_status'] == 'Đang hoạt động'
+    assert res['representative'] == 'Bà B'
+    assert session.get.call_args.args[0] == 'https://esgoo.net/api-mst/0100109106-001.htm'

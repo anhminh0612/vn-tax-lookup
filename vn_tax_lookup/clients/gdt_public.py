@@ -120,11 +120,17 @@ def lookup_gdt_public(
     except requests.RequestException as exc:
         raise GdtPublicBlockedError(f'GDT public endpoint request failed: {exc}') from exc
 
-    if resp.status_code == 429:
+    if resp.status_code in (403, 429):
         if cache_store:
             cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
-        logger.warning('GDT public endpoint rate-limited us; backing off %ds', BLOCKED_TTL)
-        raise GdtPublicBlockedError('GDT public endpoint rate-limited the lookup')
+        logger.warning(
+            'GDT public endpoint returned HTTP %s; backing off %ds',
+            resp.status_code,
+            BLOCKED_TTL,
+        )
+        raise GdtPublicBlockedError(
+            f'GDT public endpoint blocked the lookup (HTTP {resp.status_code})'
+        )
 
     if resp.status_code != 200:
         raise GdtPublicBlockedError(f'GDT public endpoint returned HTTP {resp.status_code}')
@@ -133,6 +139,11 @@ def lookup_gdt_public(
         data = resp.json()
     except ValueError as exc:
         raise GdtPublicBlockedError('GDT public endpoint returned non-JSON') from exc
+
+    if isinstance(data, dict) and data.get('status') in (403, 429):
+        if cache_store:
+            cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
+        raise GdtPublicBlockedError('GDT public endpoint blocked the lookup')
 
     data = _validate_response_schema(data)
     _validate_response_tax_code(data, mst)

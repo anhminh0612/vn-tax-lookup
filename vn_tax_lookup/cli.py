@@ -2,12 +2,22 @@
 import sys
 import json
 import argparse
-from vn_tax_lookup import lookup_tax_code, __version__, STATUS_FOUND
+from vn_tax_lookup import (
+    lookup_tax_code,
+    __version__,
+    STATUS_FOUND,
+    STATUS_PROVIDER_ERROR,
+)
 
 
 def print_result_table(result) -> None:
     """Print readable terminal output."""
-    status_symbol = "✓ BÌNH THƯỜNG" if result.status == STATUS_FOUND else "✗ KHÔNG TÌM THẤY / LỖI"
+    if result.status == STATUS_FOUND:
+        status_symbol = "✓ ĐÃ TÌM THẤY"
+    elif result.status == STATUS_PROVIDER_ERROR:
+        status_symbol = "✗ LỖI NGUỒN TRA CỨU"
+    else:
+        status_symbol = "✗ KHÔNG TÌM THẤY"
     print("\n" + "=" * 60)
     print("   KẾT QUẢ TRA CỨU MÃ SỐ THUẾ VIỆT NAM")
     print("=" * 60)
@@ -18,6 +28,8 @@ def print_result_table(result) -> None:
         print(f" Địa Chỉ     : {result.address}")
         if result.representative:
             print(f" Đại Diện PL : {result.representative}")
+        if result.tax_status:
+            print(f" Tình Trạng  : {result.tax_status}")
         print(f" Nguồn Dữ Liệu: {result.source.upper()}")
         print(f" Loại MST    : {'Cá nhân / HKD' if result.personal_data else 'Doanh nghiệp / Tổ chức'}")
     else:

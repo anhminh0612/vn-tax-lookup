@@ -1,5 +1,6 @@
+import asyncio
 import os
-from fastapi import FastAPI, HTTPException, Query, Response
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse, FileResponse
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -15,7 +16,7 @@ app = FastAPI(
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -46,7 +47,9 @@ async def health_check():
 @app.post("/api/v1/lookup")
 async def lookup_post(body: TaxLookupRequest, response: Response):
     """POST endpoint for MST lookup (supports both Business and Personal 12-digit codes)."""
-    res = lookup_tax_code(body.tax_code, allow_personal=body.allow_personal)
+    res = await asyncio.to_thread(
+        lookup_tax_code, body.tax_code, body.allow_personal,
+    )
     if res.personal_data:
         response.headers["Cache-Control"] = "no-store, private, max-age=0"
     return res.to_dict()
@@ -65,5 +68,5 @@ async def lookup_get(tax_code: str):
                 "với JSON body {'tax_code': '...', 'allow_personal': true}."
             ),
         )
-    res = lookup_tax_code(clean_code, allow_personal=False)
+    res = await asyncio.to_thread(lookup_tax_code, clean_code, False)
     return res.to_dict()

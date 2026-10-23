@@ -1,8 +1,8 @@
 # 🇻🇳 Tra Cứu Mã Số Thuế (MST) Việt Nam — `vn-tax-lookup`
 
-[![Python Version](https://img.shields.io/badge/python-3.9%20%7C%203.10%20%7C%203.11%20%7C%203.12-blue.svg)](https://www.python.org/)
+[![Python Version](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.109+-009688.svg)](https://fastapi.tiangolo.com/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg)](https://fastapi.tiangolo.com/)
 [![Code Style: Black](https://img.shields.io/badge/code%20style-black-000000.svg)](https://github.com/psf/black)
 
 **`vn-tax-lookup`** là thư viện Python, CLI tool và Web Server độc lập cho phép tra cứu thông tin **Mã Số Thuế (MST)** của **Doanh Nghiệp**, **Hộ Kinh Doanh** và **Cá Nhân** tại Việt Nam.
@@ -14,7 +14,7 @@ Dự án sử dụng cơ chế **Multi-Provider Fallback Chain** đa tầng kế
 ## 🌟 Tính Năng Nổi Bật
 
 - 🚀 **Multi-Provider Fallback**:
-  - **Doanh Nghiệp (10 hoặc 13 số)**: VietQR API -> Esgoo API -> API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form Tổng cục Thuế (`mstdn.jsp` + OCR Captcha).
+  - **Doanh Nghiệp (10 hoặc 13 số)**: VietQR API -> Esgoo API -> API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form Tổng cục Thuế (`mstdn.jsp` + OCR Captcha). Mã chi nhánh 13 số được gửi dạng `xxxxxxxxxx-xxx`.
   - **Cá Nhân & Hộ Kinh Doanh (12 số CCCD theo TT86/2024/TT-BTC)**: API Public Tổng cục Thuế (`hoadondientu.gdt.gov.vn`) -> Form `mstcn.jsp` Tổng cục Thuế.
   - **Thử lại MST HKD 10 số cũ**: Tự động tra lại sổ cá nhân khi mã 10 số không tìm thấy ở sổ doanh nghiệp kèm gợi ý.
 - 🔒 **Bảo Vệ IP & Chịu Lỗi High Availability**:
@@ -100,9 +100,10 @@ vn-tax-lookup 0100109106
    KẾT QUẢ TRA CỨU MÃ SỐ THUẾ VIỆT NAM
 ============================================================
  Mã Số Thuế  : 0100109106
- Trạng thái  : ✓ BÌNH THƯỜNG
- Tên Đơn Vị  : TẬP ĐOÀN VIỄN THÔNG QUÂN ĐỘI (VIETTEL)
- Địa Chỉ     : Lô D26 Khu đô thị mới Cầu Giấy, Phường Yên Hòa, Quận Cầu Giấy, TP. Hà Nội
+ Trạng thái  : ✓ ĐÃ TÌM THẤY
+ Tên Đơn Vị  : TẬP ĐOÀN CÔNG NGHIỆP - VIỄN THÔNG QUÂN ĐỘI
+ Địa Chỉ     : Số 5, Phố Nguyễn Hữu An, Phường Cầu Giấy, TP Hà Nội
+ Tình Trạng  : NNT đang hoạt động
  Nguồn Dữ Liệu: VIETQR
  Loại MST    : Doanh nghiệp / Tổ chức
 ============================================================
