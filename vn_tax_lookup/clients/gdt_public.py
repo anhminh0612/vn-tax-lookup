@@ -86,6 +86,16 @@ def _norm_place(text: str) -> str:
     return re.sub(r'\s+', ' ', _ADMIN_RE.sub(' ', _norm(text))).strip()
 
 
+def _place_in(value: str, address: str) -> bool:
+    """True when ``address`` already names the ward/province ``value``."""
+    place = _norm_place(value)
+    haystack = _norm_place(address)
+    if place.isdigit():
+        # "Phường 1" reduces to "1", which also matches house numbers.
+        place, haystack = _norm(value), _norm(address)
+    return bool(place) and re.search(rf'(?<!\w){re.escape(place)}(?!\w)', haystack) is not None
+
+
 def assemble_address(data: dict) -> str:
     raw = ('(Hết hiệu lực)', '(hết hiệu lực)')
     parts = []
@@ -96,9 +106,7 @@ def assemble_address(data: dict) -> str:
                 value = value[: -len(suffix)].strip().rstrip(',').strip()
         if not value:
             continue
-        joined_place = _norm_place(', '.join(parts))
-        value_place = _norm_place(value)
-        if value_place and value_place in joined_place:
+        if _place_in(value, ', '.join(parts)):
             continue
         parts.append(value)
     return ', '.join(parts)
@@ -110,7 +118,7 @@ def lookup_gdt_public(
     cache_store: Optional[MemoryCache] = None,
 ) -> Optional[Dict[str, Any]]:
     """Query GDT public registry API."""
-    if cache_store and cache_store.get(BLOCKED_CACHE_KEY):
+    if cache_store is not None and cache_store.get(BLOCKED_CACHE_KEY):
         raise GdtPublicBlockedError('GDT public endpoint recently rate-limited us')
 
     wire_mst = format_mst_for_request(mst)
@@ -121,7 +129,7 @@ def lookup_gdt_public(
         raise GdtPublicBlockedError(f'GDT public endpoint request failed: {exc}') from exc
 
     if resp.status_code in (403, 429):
-        if cache_store:
+        if cache_store is not None:
             cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
         logger.warning(
             'GDT public endpoint returned HTTP %s; backing off %ds',
@@ -141,7 +149,7 @@ def lookup_gdt_public(
         raise GdtPublicBlockedError('GDT public endpoint returned non-JSON') from exc
 
     if isinstance(data, dict) and data.get('status') in (403, 429):
-        if cache_store:
+        if cache_store is not None:
             cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
         raise GdtPublicBlockedError('GDT public endpoint blocked the lookup')
 

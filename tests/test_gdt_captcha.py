@@ -185,22 +185,14 @@ def test_curl_command_is_an_argument_list():
         cookie='cookies.txt',
         dest='body.bin',
         referer='https://example.test/tcnnt/mstcn.jsp',
-        data={
-            'cm': 'cm',
-            'mst': '012345678901',
-            'fullname': '',
-            'address': '',
-            'cmt': '',
-            'captcha': 'abcd',
-        },
+        cacert='ca.pem',
+        has_body=True,
     )
     assert isinstance(cmd, list)
     assert cmd[0] == 'curl'
     assert '--http1.1' in cmd
-    payload = cmd[cmd.index('--data') + 1]
-    assert 'mst=012345678901' in payload
-    assert 'cmt=' in payload
-    assert 'captcha=abcd' in payload
+    assert cmd[cmd.index('--data') + 1] == '@-'
+    assert cmd[cmd.index('--cacert') + 1] == 'ca.pem'
 
 
 class _ScriptedTransport:

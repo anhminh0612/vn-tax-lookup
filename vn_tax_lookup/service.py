@@ -27,6 +27,8 @@ NOT_FOUND_CACHE_TTL = 900   # 15m
 BUSINESS_CODE = re.compile(r'\A[0-9]{10}\Z|\A[0-9]{13}\Z')
 PERSONAL_CODE = re.compile(r'\A[0-9]{12}\Z')
 
+PERSONAL_SOURCES = frozenset({'gdt_public', 'gdt_personal'})
+
 
 def normalize_tax_code(raw: str) -> str:
     """Strip spaces and dashes from input tax code."""
@@ -50,11 +52,16 @@ def loggable(tax_code: str) -> str:
     return tax_code
 
 
+def _safe_error(exc: Exception) -> str:
+    """Exception text without citizen IDs (request errors embed the URL)."""
+    return re.sub(r'(?<!\d)\d{8}(\d{4})(?!\d)', r'***\1', str(exc))
+
+
 class TaxLookupService:
     """Main Orchestrator Service for Vietnamese Tax Lookup."""
 
     def __init__(self, cache_store: Optional[MemoryCache] = None):
-        self.cache = cache_store or MemoryCache()
+        self.cache = cache_store if cache_store is not None else MemoryCache()
         self.session = requests.Session()
         self.session.headers.update({
             'User-Agent': (
@@ -107,7 +114,7 @@ class TaxLookupService:
                 return self._miss(clean_code, nobody_answered=False, personal=False)
             return result
         elif result.status == STATUS_NOT_FOUND:
-            if allow_personal and len(clean_code) == 10 and not result.personal_register_queried:
+            if allow_personal and not result.personal_register_queried:
                 return None
             return result
         return None
@@ -126,41 +133,44 @@ class TaxLookupService:
             self.cache.set(key, result.to_dict(), NOT_FOUND_CACHE_TTL)
 
     def _run_chain(self, tax_code: str, personal: bool, allow_personal: bool) -> TaxLookupResult:
-        providers = self._personal_providers() if personal else self._business_providers()
+        providers = self._personal_providers() if personal else self._business_providers(allow_personal)
         answered = 0
+        # gdt_public covers the personal register as well as the business one.
+        asked_personal = False
 
         for source, provider_fn in providers:
             try:
                 result = provider_fn(tax_code)
             except ProviderUnavailable as exc:
-                logger.warning('Tax lookup via %s unavailable: %s', source, exc)
+                logger.warning('Tax lookup via %s unavailable: %s', source, _safe_error(exc))
                 continue
             except Exception as exc:
-                logger.warning('Tax lookup via %s failed for %s: %s', source, loggable(tax_code), exc)
+                logger.warning('Tax lookup via %s failed for %s: %s', source, loggable(tax_code), _safe_error(exc))
                 continue
 
             answered += 1
+            if source in PERSONAL_SOURCES and allow_personal:
+                asked_personal = True
             if result and result.status == STATUS_FOUND:
-                result.personal_register_queried = personal
+                result.personal_register_queried = personal or result.personal_data
                 return result
 
-        asked_personal = personal
         if allow_personal and not personal and len(tax_code) == 10:
-            legacy, queried_indiv = self._lookup_legacy_personal(tax_code)
-            asked_personal = queried_indiv
+            legacy, form_answered = self._lookup_legacy_personal(tax_code)
             if legacy:
-                legacy.personal_register_queried = queried_indiv or legacy.personal_data
+                legacy.personal_register_queried = True
                 return legacy
+            asked_personal = asked_personal or form_answered
 
         miss = self._miss(tax_code, answered == 0, personal)
         miss.personal_register_queried = asked_personal
         return miss
 
-    def _business_providers(self):
+    def _business_providers(self, allow_personal: bool):
         return (
             ('vietqr', self._lookup_vietqr),
             ('esgoo', self._lookup_esgoo),
-            ('gdt_public', lambda code: self._lookup_gdt_public(code, allow_personal=False)),
+            ('gdt_public', lambda code: self._lookup_gdt_public(code, allow_personal=allow_personal)),
             ('gdt', self._lookup_gdt_business),
         )
 
@@ -243,18 +253,18 @@ class TaxLookupService:
         )
 
     def _lookup_legacy_personal(self, tax_code: str) -> Tuple[Optional[TaxLookupResult], bool]:
-        queried_indiv = False
-        for source, provider_fn in self._personal_providers():
-            if source == 'gdt_personal':
-                queried_indiv = True
-            try:
-                result = provider_fn(tax_code)
-            except Exception as exc:
-                logger.warning('Legacy personal retry via %s failed for %s: %s', source, loggable(tax_code), exc)
-                continue
-            if result and result.status == STATUS_FOUND:
-                return result, queried_indiv or result.personal_data
-        return None, queried_indiv
+        """Ask the personal form about a 10-digit code.
+
+        gdt_public was already asked by the business chain. The second value
+        tells whether the form answered.
+        """
+        try:
+            return self._lookup_gdt_personal(tax_code), True
+        except Exception as exc:
+            logger.warning(
+                'Legacy personal retry failed for %s: %s', loggable(tax_code), _safe_error(exc),
+            )
+            return None, False
 
     def _miss(self, tax_code: str, nobody_answered: bool, personal: bool) -> TaxLookupResult:
         return TaxLookupResult(

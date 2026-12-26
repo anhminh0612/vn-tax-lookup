@@ -7,7 +7,12 @@ from vn_tax_lookup import (
     __version__,
     STATUS_FOUND,
     STATUS_PROVIDER_ERROR,
+    HINT_LEGACY_PERSONAL,
 )
+
+HINT_TEXT = {
+    HINT_LEGACY_PERSONAL: 'Có thể là MST hộ kinh doanh cũ 10 số, thử tra bằng CCCD 12 số của chủ hộ',
+}
 
 
 def print_result_table(result) -> None:
@@ -34,13 +39,21 @@ def print_result_table(result) -> None:
         print(f" Loại MST    : {'Cá nhân / HKD' if result.personal_data else 'Doanh nghiệp / Tổ chức'}")
     else:
         if result.hint:
-            print(f" Gợi Ý       : {result.hint}")
+            print(f" Gợi Ý       : {HINT_TEXT.get(result.hint, result.hint)}")
         print(f" Nguồn       : {result.source or 'N/A'}")
     print("=" * 60 + "\n")
 
 
+def _use_utf8_output() -> None:
+    """Avoid UnicodeEncodeError when Windows redirects output as cp1252."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, 'reconfigure'):
+            stream.reconfigure(encoding='utf-8')
+
+
 def main():
     """CLI entrypoint."""
+    _use_utf8_output()
     parser = argparse.ArgumentParser(
         prog="vn-tax-lookup",
         description="Tra cứu Mã Số Thuế (MST) Doanh Nghiệp, HKD & Cá Nhân Việt Nam",

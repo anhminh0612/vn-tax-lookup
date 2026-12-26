@@ -5,6 +5,7 @@ The registry accepts the form POST from the OS curl client and answers the
 Python HTTP client with HTTP 429, so the form session goes through curl when
 it is on PATH.
 """
+import atexit
 import html as html_lib
 import io
 import logging
@@ -35,6 +36,12 @@ INTERMEDIATE_CERT = os.path.abspath(
     os.path.join(_CERT_DIR, 'globalsign-rsa-ov-ssl-ca-2018.pem')
 )
 _ca_bundle_path: Optional[str] = None
+# curl.exe on Windows validates through Schannel, which fetches missing
+# intermediates itself. OpenSSL builds of curl do not.
+_IS_WINDOWS = os.name == 'nt'
+# curl exit codes that leave an incomplete body behind an HTTP 200.
+CURL_TRUNCATED_EXITS = frozenset({18, 28})
+BLOCKED_STATUSES = frozenset({403, 429})
 
 CAPTCHA_MIN_LEN = 4
 MAX_ATTEMPTS = 3
@@ -70,22 +77,40 @@ def captcha_rejected(html: str) -> bool:
     return CAPTCHA_REJECTED_MARKER in html_lib.unescape(html).lower()
 
 
+def _base_ca_file() -> str:
+    """CA file configured for this host (corporate proxy), else certifi."""
+    import certifi
+
+    for name in ('REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE', 'SSL_CERT_FILE'):
+        path = os.environ.get(name)
+        if path and os.path.isfile(path):
+            return path
+    return certifi.where()
+
+
+def _remove_file(path: str) -> None:
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+
+
 def ca_bundle() -> str:
     """Build or locate CA bundle including GDT intermediate certificate."""
     global _ca_bundle_path
     if _ca_bundle_path and os.path.exists(_ca_bundle_path):
         return _ca_bundle_path
 
-    import certifi
-
+    base_ca = _base_ca_file()
     if not os.path.exists(INTERMEDIATE_CERT):
         logger.warning('GDT intermediate certificate missing at %s', INTERMEDIATE_CERT)
-        _ca_bundle_path = certifi.where()
+        _ca_bundle_path = base_ca
         return _ca_bundle_path
 
     fd, path = tempfile.mkstemp(prefix='gdt-ca-', suffix='.pem')
+    atexit.register(_remove_file, path)
     with os.fdopen(fd, 'w', encoding='utf-8') as out:
-        with open(certifi.where(), 'r', encoding='utf-8') as base:
+        with open(base_ca, 'r', encoding='utf-8') as base:
             out.write(base.read())
         out.write('\n')
         with open(INTERMEDIATE_CERT, 'r', encoding='utf-8') as extra:
@@ -140,7 +165,7 @@ def parse_result(html: str, tax_code: str = '') -> Optional[Dict[str, str]]:
         rows = table.select('tr')
         if len(rows) < 2:
             continue
-        parsed = _parse_column_table(rows) or _parse_label_table(rows)
+        parsed = _parse_column_table(rows, expected) or _parse_label_table(rows)
         if not parsed or not parsed.get('company_name'):
             continue
         found = _digits(parsed.pop('response_tax_code', ''))
@@ -154,7 +179,8 @@ def _cells(row) -> list:
     return [cell.get_text(' ', strip=True) for cell in row.find_all(['td', 'th'])]
 
 
-def _parse_column_table(rows) -> Optional[Dict[str, str]]:
+def _parse_column_table(rows, expected: str = '') -> Optional[Dict[str, str]]:
+    """Return the first named row, or the one for ``expected`` when given."""
     header = [text.lower() for text in _cells(rows[0])]
     if len(header) < 3:
         return None
@@ -185,6 +211,12 @@ def _parse_column_table(rows) -> Optional[Dict[str, str]]:
         name = cells[name_at].strip()
         if not name:
             continue
+        row_tax_code = (
+            cells[tax_at].strip()
+            if tax_at is not None and tax_at < len(cells) else ''
+        )
+        if expected and _digits(row_tax_code) not in ('', expected):
+            continue
         raw_rep = (
             cells[rep_at].strip()
             if rep_at is not None and rep_at < len(cells) else ''
@@ -200,10 +232,7 @@ def _parse_column_table(rows) -> Optional[Dict[str, str]]:
                 cells[status_at].strip()
                 if status_at is not None and status_at < len(cells) else ''
             ),
-            'response_tax_code': (
-                cells[tax_at].strip()
-                if tax_at is not None and tax_at < len(cells) else ''
-            ),
+            'response_tax_code': row_tax_code,
         }
     return None
 
@@ -263,8 +292,14 @@ def _curl_command(
     cookie: str,
     dest: str,
     referer: Optional[str] = None,
-    data: Optional[Dict[str, str]] = None,
+    cacert: Optional[str] = None,
+    has_body: bool = False,
 ) -> list:
+    """Build the curl argument list.
+
+    The form body goes through stdin: arguments are visible to every user of
+    the host in the process list, and the body carries a citizen ID.
+    """
     cmd = [
         curl, '-sS', '--http1.1',
         '--max-redirs', '2',
@@ -279,8 +314,10 @@ def _curl_command(
     ]
     if referer:
         cmd.extend(('-e', referer, '-H', f'Origin: {GDT_BASE}'))
-    if data is not None:
-        cmd.extend(('--data', urlencode(data)))
+    if cacert:
+        cmd.extend(('--cacert', cacert))
+    if has_body:
+        cmd.extend(('--data', '@-'))
     cmd.append(url)
     return cmd
 
@@ -306,15 +343,20 @@ class CurlTransport:
         self._seq += 1
         dest = os.path.join(self.workdir, f'body-{self._seq}.bin')
         cmd = _curl_command(
-            self.curl, url=url, cookie=self.cookie, dest=dest, referer=referer, data=data,
+            self.curl, url=url, cookie=self.cookie, dest=dest, referer=referer,
+            cacert=None if _IS_WINDOWS else ca_bundle(),
+            has_body=data is not None,
         )
+        body_in = urlencode(data).encode('ascii') if data is not None else b''
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=20, check=False)
+            proc = subprocess.run(
+                cmd, input=body_in, capture_output=True, timeout=20, check=False,
+            )
         except (OSError, subprocess.TimeoutExpired):
             raise GdtBlockedError('GDT connection failed') from None
         code_raw = proc.stdout.decode('ascii', errors='ignore').strip()
         status = int(code_raw) if code_raw.isdigit() else 0
-        if proc.returncode != 0 and status == 0:
+        if proc.returncode in CURL_TRUNCATED_EXITS or (proc.returncode != 0 and status == 0):
             raise GdtBlockedError('GDT connection failed')
         try:
             with open(dest, 'rb') as handle:
@@ -362,23 +404,26 @@ class RequestsTransport:
 
 
 def _remember_block(cache_store: Optional[MemoryCache]) -> None:
-    if cache_store:
+    if cache_store is not None:
         cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
 
 
 def _attempt_form(transport, tax_code: str, form_page: str, cache_store: Optional[MemoryCache]):
     url = f'{GDT_BASE}/tcnnt/{form_page}'
+    answered = False
     for _attempt in range(MAX_ATTEMPTS):
         page_status, _page = transport.get(url)
-        if page_status == 429:
+        if page_status in BLOCKED_STATUSES:
             _remember_block(cache_store)
             raise GdtBlockedError('GDT rate-limited the lookup')
+        if page_status != 200:
+            continue
 
         captcha_status, captcha_body = transport.get(
             f'{GDT_BASE}/tcnnt/captcha.png?uid={uuid.uuid4()}',
             referer=url,
         )
-        if captcha_status == 429:
+        if captcha_status in BLOCKED_STATUSES:
             _remember_block(cache_store)
             raise GdtBlockedError('GDT rate-limited the CAPTCHA request')
         if captcha_status != 200 or not captcha_body:
@@ -405,14 +450,17 @@ def _attempt_form(transport, tax_code: str, form_page: str, cache_store: Optiona
             },
             referer=url,
         )
-        if post_status == 429:
+        if post_status in BLOCKED_STATUSES:
             _remember_block(cache_store)
             raise GdtBlockedError('GDT rate-limited the lookup')
         if post_status != 200 or captcha_rejected(post_text):
             continue
+        answered = True
         parsed = parse_result(post_text, tax_code=tax_code)
         if parsed:
             return parsed
+    if not answered:
+        raise ProviderUnavailable(f'GDT form gave no answer in {MAX_ATTEMPTS} attempts')
     return None
 
 
@@ -424,7 +472,7 @@ def lookup_gdt_captcha(
 ) -> Optional[Dict[str, str]]:
     """Query GDT HTML form with OCR captcha solving."""
     _ensure_ocr_installed()
-    if cache_store and cache_store.get(BLOCKED_CACHE_KEY):
+    if cache_store is not None and cache_store.get(BLOCKED_CACHE_KEY):
         raise GdtBlockedError('GDT recently rate-limited this host')
 
     if transport is not None:

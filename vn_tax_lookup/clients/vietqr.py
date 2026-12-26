@@ -30,10 +30,12 @@ def lookup_vietqr(session: requests.Session, tax_code: str, timeout: int = 10) -
         raise ProviderUnavailable('VietQR returned invalid JSON') from exc
 
     code = str(data.get('code') or '')
-    if code in NOT_FOUND_CODES or not data.get('data'):
+    if code in NOT_FOUND_CODES:
         return None
     if code != '00':
         raise ProviderUnavailable(f'VietQR returned code {code}')
+    if not data.get('data'):
+        return None
 
     biz = data['data']
     if not isinstance(biz, dict):

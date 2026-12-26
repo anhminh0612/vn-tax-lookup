@@ -50,7 +50,9 @@ pip install .[web]
 pip install .[all]
 ```
 
-Tra cứu cá nhân qua form Tổng cục Thuế cần lệnh `curl` trên PATH và gói OCR ở trên. Đã chạy được với `curl.exe` trên Windows. Image Docker có `curl` nhưng chưa cài OCR; curl trong image Linux chưa được kiểm với form này.
+Tra cứu cá nhân qua form Tổng cục Thuế cần lệnh `curl` trên PATH và gói OCR ở trên. Đã chạy được với `curl.exe` trên Windows. Trên Linux/Docker, `curl` được truyền kèm CA bundle có chứng chỉ trung gian GlobalSign; phần này đã kiểm bằng server TLS giả lập, chưa kiểm với form thật. Image Docker có `curl` nhưng chưa cài OCR.
+
+Máy đi qua proxy công ty có CA riêng: đặt `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` hoặc `SSL_CERT_FILE`, CA bundle của form Tổng cục Thuế sẽ dựng từ file đó.
 
 ---
 

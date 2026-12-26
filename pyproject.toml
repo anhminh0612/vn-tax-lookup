@@ -1,19 +1,19 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "vn-tax-lookup"
-version = "1.1.1"
+version = "1.1.2"
 description = "Tra cứu Mã Số Thuế (MST) Doanh nghiệp, Hộ Kinh Doanh & Cá nhân Việt Nam - Multi-provider (VietQR, Esgoo, GDT Public, GDT Captcha)"
 readme = "README.md"
 authors = [{ name = "Hoàng Anh Minh", email = "anhminh0612@heavyduty.vn" }]
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
