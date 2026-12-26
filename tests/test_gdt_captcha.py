@@ -1,5 +1,6 @@
 """Unit tests for GDT captcha client parser and representative ID masking."""
 from vn_tax_lookup.clients.gdt_captcha import (
+    FormTransport,
     _sanitize_representative,
     _parse_column_table,
     _parse_label_table,
@@ -195,7 +196,7 @@ def test_curl_command_is_an_argument_list():
     assert cmd[cmd.index('--cacert') + 1] == 'ca.pem'
 
 
-class _ScriptedTransport:
+class _ScriptedTransport(FormTransport):
     def __init__(self, steps):
         self.steps = list(steps)
         self.posts = []
@@ -224,7 +225,6 @@ def test_lookup_retries_entity_encoded_captcha_then_parses_name():
         ('get', (200, b'form')),
         ('get', (200, b'png')),
         ('post', rejected),
-        ('get', (200, b'form')),
         ('get', (200, b'png')),
         ('post', (200, PERSONAL_RESULT_HTML)),
     ])

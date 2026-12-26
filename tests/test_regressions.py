@@ -23,7 +23,7 @@ HOUSEHOLD = {
 }
 
 
-class _Transport:
+class _Transport(gc.FormTransport):
     def __init__(self, page=(200, b'form'), captcha=(200, b'png'), post=(200, REJECTED)):
         self.page, self.captcha, self.post_result = page, captcha, post
 
@@ -66,8 +66,79 @@ def test_form_without_an_answer_is_an_outage(transport):
         _form_lookup(transport)
 
 
-def test_form_accepted_without_a_record_is_not_found():
-    assert _form_lookup(_Transport(post=(200, '<html><table></table></html>'))) is None
+NOT_FOUND_PAGE = (
+    '<table class="ta_border"><tr><th>STT</th><th>MST</th><th>Tên người nộp thuế</th></tr>'
+    '<tr><td colspan="3">Không tìm thấy người nộp thuế nào phù hợp.</td></tr></table>'
+)
+
+
+def test_form_not_found_page_is_definitive():
+    transport = _Transport(post=(200, NOT_FOUND_PAGE))
+    with patch.object(transport, 'post', wraps=transport.post) as post:
+        assert _form_lookup(transport) is None
+    assert post.call_count == 1
+
+
+def test_form_unrecognised_page_is_an_outage():
+    with pytest.raises(ProviderUnavailable):
+        _form_lookup(_Transport(post=(200, '<html>Request Rejected</html>')))
+
+
+class _BalancedTransport(gc.FormTransport):
+    """Site with several servers: only the one that drew the captcha accepts it."""
+
+    def __init__(self, landings, captcha_ok=True):
+        self.landings, self.captcha_ok = list(landings), captcha_ok
+        self.cookie, self.captchas, self.posts = '', 0, 0
+
+    def session_id(self):
+        return self.cookie
+
+    save_session = session_id
+
+    def restore_session(self, saved):
+        self.cookie = saved
+
+    def get(self, url, referer=None):
+        if 'captcha.png' in url:
+            self.captchas += 1
+            self.cookie = 'server-a'
+        return 200, b'x'
+
+    def post(self, url, data, referer=None):
+        self.posts += 1
+        server = self.landings.pop(0) if self.landings else 'server-a'
+        if server == self.cookie == 'server-a' and self.captcha_ok:
+            return 200, NOT_FOUND_PAGE
+        self.cookie = server
+        return 200, REJECTED
+
+
+def test_post_is_replayed_until_it_reaches_the_captcha_server():
+    transport = _BalancedTransport(['server-b', 'server-c', 'server-a'])
+    assert _form_lookup(transport) is None
+    assert (transport.captchas, transport.posts) == (1, 3)
+
+
+def test_wrong_captcha_is_not_replayed():
+    transport = _BalancedTransport([], captcha_ok=False)
+    with pytest.raises(ProviderUnavailable):
+        _form_lookup(transport)
+    assert (transport.captchas, transport.posts) == (gc.MAX_ATTEMPTS, gc.MAX_ATTEMPTS)
+
+
+def test_transports_restore_their_session(tmp_path):
+    curl = gc.CurlTransport('curl', str(tmp_path))
+    curl.restore_session('#HttpOnly_x\tFALSE\t/\tTRUE\t0\tJSESSIONID\tabc:1\n')
+    assert curl.session_id() == 'abc:1'
+
+    fallback = gc.RequestsTransport()
+    fallback.session.cookies.set('JSESSIONID', 'first')
+    saved = fallback.save_session()
+    fallback.session.cookies.set('JSESSIONID', 'second')
+    fallback.restore_session(saved)
+    assert fallback.session_id() == 'first'
+    fallback.close()
 
 
 @pytest.mark.parametrize('transport', [

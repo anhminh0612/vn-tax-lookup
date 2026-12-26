@@ -4,6 +4,11 @@ Parses HTML form results from `mstdn.jsp` (Organisations) and `mstcn.jsp` (Indiv
 The registry accepts the form POST from the OS curl client and answers the
 Python HTTP client with HTTP 429, so the form session goes through curl when
 it is on PATH.
+
+The site balances every request over several servers, and a captcha is only
+known to the server that drew it. A POST that lands elsewhere is answered with
+the wrong-captcha banner and a new JSESSIONID, so the same POST is replayed with
+the captcha's own session until it reaches the right server.
 """
 import atexit
 import html as html_lib
@@ -45,6 +50,9 @@ BLOCKED_STATUSES = frozenset({403, 429})
 
 CAPTCHA_MIN_LEN = 4
 MAX_ATTEMPTS = 3
+# Four servers were seen in 12/2026: six tries reach the right one 82% of the time.
+MAX_POSTS_PER_CAPTCHA = 6
+SESSION_COOKIE = 'JSESSIONID'
 CAPTCHA_REJECTED_MARKER = 'nhập đúng mã xác nhận'
 USER_AGENT = (
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
@@ -175,6 +183,23 @@ def parse_result(html: str, tax_code: str = '') -> Optional[Dict[str, str]]:
     return None
 
 
+def has_result_table(html: str) -> bool:
+    """True when the form ran the search, whether or not it found a record."""
+    from bs4 import BeautifulSoup
+
+    soup = BeautifulSoup(html, 'html.parser')
+    return any(
+        _is_result_header([text.lower() for text in _cells(row)])
+        for row in soup.select('table tr:first-child')
+    )
+
+
+def _is_result_header(header: list) -> bool:
+    return len(header) >= 3 and any(
+        'tên người nộp thuế' in text or 'tên tổ chức' in text for text in header
+    )
+
+
 def _cells(row) -> list:
     return [cell.get_text(' ', strip=True) for cell in row.find_all(['td', 'th'])]
 
@@ -182,9 +207,7 @@ def _cells(row) -> list:
 def _parse_column_table(rows, expected: str = '') -> Optional[Dict[str, str]]:
     """Return the first named row, or the one for ``expected`` when given."""
     header = [text.lower() for text in _cells(rows[0])]
-    if len(header) < 3:
-        return None
-    if not any('tên người nộp thuế' in h or 'tên tổ chức' in h for h in header):
+    if not _is_result_header(header):
         return None
 
     def column_for(*needles):
@@ -322,7 +345,22 @@ def _curl_command(
     return cmd
 
 
-class CurlTransport:
+class FormTransport:
+    """Form session. Subclasses add ``get`` and ``post``."""
+
+    def session_id(self) -> str:
+        """Current server session, empty when the transport cannot tell."""
+        return ''
+
+    def save_session(self):
+        """Return the cookies as they are now."""
+        return None
+
+    def restore_session(self, saved) -> None:
+        """Put back cookies returned by :meth:`save_session`."""
+
+
+class CurlTransport(FormTransport):
     """Form session through the OS curl binary (one cookie jar)."""
 
     def __init__(self, curl: str, workdir: str):
@@ -331,6 +369,21 @@ class CurlTransport:
         self.cookie = os.path.join(workdir, 'cookies.txt')
         self._seq = 0
         open(self.cookie, 'a', encoding='utf-8').close()
+
+    def session_id(self) -> str:
+        for line in self.save_session().splitlines():
+            fields = line.split('\t')
+            if len(fields) >= 7 and fields[5] == SESSION_COOKIE:
+                return fields[6]
+        return ''
+
+    def save_session(self) -> str:
+        with open(self.cookie, 'r', encoding='utf-8') as handle:
+            return handle.read()
+
+    def restore_session(self, saved: str) -> None:
+        with open(self.cookie, 'w', encoding='utf-8') as handle:
+            handle.write(saved)
 
     def get(self, url: str, referer: Optional[str] = None):
         return self._exchange(url, referer=referer)
@@ -366,7 +419,7 @@ class CurlTransport:
         return status, body
 
 
-class RequestsTransport:
+class RequestsTransport(FormTransport):
     """Fallback form session when curl is not installed."""
 
     def __init__(self):
@@ -380,6 +433,15 @@ class RequestsTransport:
 
     def close(self) -> None:
         self.session.close()
+
+    def session_id(self) -> str:
+        return next((c.value for c in self.session.cookies if c.name == SESSION_COOKIE), '')
+
+    def save_session(self):
+        return self.session.cookies.copy()
+
+    def restore_session(self, saved) -> None:
+        self.session.cookies = saved.copy()
 
     def get(self, url: str, referer: Optional[str] = None):
         headers = {'Referer': referer} if referer else None
@@ -408,24 +470,47 @@ def _remember_block(cache_store: Optional[MemoryCache]) -> None:
         cache_store.set(BLOCKED_CACHE_KEY, True, BLOCKED_TTL)
 
 
+def _check_blocked(status: int, what: str, cache_store: Optional[MemoryCache]) -> None:
+    if status in BLOCKED_STATUSES:
+        _remember_block(cache_store)
+        raise GdtBlockedError(f'GDT rate-limited the {what} (HTTP {status})')
+
+
+def _submit_form(
+    transport, url: str, data: Dict[str, str], cache_store: Optional[MemoryCache],
+) -> Optional[str]:
+    """POST the form until the server that drew the captcha answers it.
+
+    Returns the accepted page, or None when the captcha itself was wrong.
+    """
+    captcha_session = transport.session_id()
+    saved = transport.save_session()
+    for _ in range(MAX_POSTS_PER_CAPTCHA):
+        transport.restore_session(saved)
+        status, text = transport.post(url, data, referer=url)
+        _check_blocked(status, 'lookup', cache_store)
+        if status != 200:
+            return None
+        if not captcha_rejected(text):
+            return text
+        if transport.session_id() == captcha_session:
+            return None
+    return None
+
+
 def _attempt_form(transport, tax_code: str, form_page: str, cache_store: Optional[MemoryCache]):
     url = f'{GDT_BASE}/tcnnt/{form_page}'
-    answered = False
-    for _attempt in range(MAX_ATTEMPTS):
-        page_status, _page = transport.get(url)
-        if page_status in BLOCKED_STATUSES:
-            _remember_block(cache_store)
-            raise GdtBlockedError('GDT rate-limited the lookup')
-        if page_status != 200:
-            continue
+    page_status, _page = transport.get(url)
+    _check_blocked(page_status, 'lookup', cache_store)
+    if page_status != 200:
+        raise ProviderUnavailable(f'GDT form returned HTTP {page_status}')
 
+    for _attempt in range(MAX_ATTEMPTS):
         captcha_status, captcha_body = transport.get(
             f'{GDT_BASE}/tcnnt/captcha.png?uid={uuid.uuid4()}',
             referer=url,
         )
-        if captcha_status in BLOCKED_STATUSES:
-            _remember_block(cache_store)
-            raise GdtBlockedError('GDT rate-limited the CAPTCHA request')
+        _check_blocked(captcha_status, 'CAPTCHA request', cache_store)
         if captcha_status != 200 or not captcha_body:
             continue
 
@@ -438,7 +523,8 @@ def _attempt_form(transport, tax_code: str, form_page: str, cache_store: Optiona
         if len(captcha) < CAPTCHA_MIN_LEN:
             continue
 
-        post_status, post_text = transport.post(
+        page = _submit_form(
+            transport,
             url,
             {
                 'cm': 'cm',
@@ -448,20 +534,14 @@ def _attempt_form(transport, tax_code: str, form_page: str, cache_store: Optiona
                 'cmt': '',
                 'captcha': captcha,
             },
-            referer=url,
+            cache_store,
         )
-        if post_status in BLOCKED_STATUSES:
-            _remember_block(cache_store)
-            raise GdtBlockedError('GDT rate-limited the lookup')
-        if post_status != 200 or captcha_rejected(post_text):
+        if page is None:
             continue
-        answered = True
-        parsed = parse_result(post_text, tax_code=tax_code)
-        if parsed:
+        parsed = parse_result(page, tax_code=tax_code)
+        if parsed or has_result_table(page):
             return parsed
-    if not answered:
-        raise ProviderUnavailable(f'GDT form gave no answer in {MAX_ATTEMPTS} attempts')
-    return None
+    raise ProviderUnavailable(f'GDT form gave no answer in {MAX_ATTEMPTS} attempts')
 
 
 def lookup_gdt_captcha(
